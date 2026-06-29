@@ -1,0 +1,573 @@
+<!DOCTYPE html><script type="application/json" id="cowork-artifact-meta">
+{
+  "name": "Grant Tracker",
+  "schemaVersion": 1,
+  "description": "UMIN研究助成DB＋東大医学部公募ページの両方をソースとする助成金トラッカー。肝胆膵外科准教授の研究テーマとマッチングし、優先度・締切順で表示。月・木に自動更新。"
+}
+</script>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>研究助成金トラッカー</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, 'Hiragino Sans', 'Yu Gothic', sans-serif; background: #f7f8fa; color: #1a1a2e; padding: 20px; font-size: 14px; }
+
+  .header { background: #fff; border-radius: 12px; padding: 18px 22px; margin-bottom: 16px; border: 1px solid #e8eaed; display: flex; align-items: center; justify-content: space-between; }
+  .header h1 { font-size: 17px; font-weight: 700; color: #1a1a2e; }
+  .updated { font-size: 11px; color: #aaa; margin-top: 3px; }
+  .sources { font-size: 11px; color: #888; }
+
+  .filter-bar { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .filter-btn { padding: 5px 14px; border-radius: 20px; border: 1.5px solid #e0e0e0; background: #fff; cursor: pointer; font-size: 12px; color: #555; transition: all 0.15s; }
+  .filter-btn.active { border-color: #4a6cf7; background: #eef1ff; color: #4a6cf7; font-weight: 600; }
+
+  .section-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #999; margin: 14px 0 8px; }
+
+  .card { background: #fff; border-radius: 10px; border: 1px solid #e8eaed; padding: 14px 16px; margin-bottom: 10px; transition: box-shadow 0.15s; }
+  .card:hover { box-shadow: 0 2px 12px rgba(0,0,0,0.07); }
+  .card-left { display: flex; gap: 12px; align-items: flex-start; }
+  .priority-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; margin-top: 5px; }
+  .p-high { background: #ef4444; }
+  .p-mid  { background: #f59e0b; }
+  .p-low  { background: #22c55e; }
+
+  .card-body { flex: 1; }
+  .card-title { font-size: 14px; font-weight: 600; color: #1a1a2e; line-height: 1.4; }
+  .card-org   { font-size: 12px; color: #666; margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+  .card-tags  { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: #f0f2ff; color: #4a6cf7; }
+  .tag.orange { background: #fff7ed; color: #c2410c; }
+  .tag.green  { background: #f0fdf4; color: #166534; }
+
+  .card-footer { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 10px; gap: 8px; }
+  .deadline-block { text-align: right; flex-shrink: 0; }
+  .deadline { font-size: 12px; font-weight: 600; display: block; }
+  .deadline.urgent { color: #ef4444; }
+  .deadline.soon   { color: #f59e0b; }
+  .deadline.ok     { color: #22c55e; }
+  .deadline.expired { color: #999; text-decoration: line-through; }
+  .deadline-label { font-size: 10px; color: #999; display: block; margin-bottom: 1px; }
+  .deadline-sub { font-size: 10px; color: #aaa; margin-top: 2px; display: block; }
+  .reason { font-size: 11px; color: #777; line-height: 1.4; }
+
+  .badge-new  { font-size: 10px; background: #ef4444; color: #fff; padding: 1px 6px; border-radius: 3px; font-weight: 700; margin-left: 6px; vertical-align: middle; }
+  .badge-src  { font-size: 10px; padding: 1px 6px; border-radius: 3px; font-weight: 600; }
+  .badge-umin   { background: #e0f2fe; color: #0369a1; }
+  .badge-utokyo { background: #fce7f3; color: #9d174d; }
+  .badge-stamp  { font-size: 10px; background: #fef3c7; color: #92400e; padding: 1px 6px; border-radius: 3px; font-weight: 600; margin-left: 4px; }
+
+  .warning-box { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 12px; color: #92400e; }
+  .warning-box strong { display: block; margin-bottom: 3px; }
+
+  .empty { text-align: center; color: #bbb; padding: 40px; font-size: 13px; }
+  .stats { display: flex; gap: 10px; margin-bottom: 14px; }
+  .stat { background: #fff; border: 1px solid #e8eaed; border-radius: 8px; padding: 10px 14px; flex: 1; text-align: center; }
+  .stat-num { font-size: 22px; font-weight: 700; }
+  .stat-lbl { font-size: 11px; color: #888; margin-top: 2px; }
+  .stat-num.red    { color: #ef4444; }
+  .stat-num.yellow { color: #f59e0b; }
+  .stat-num.green  { color: #22c55e; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>🔬 研究助成金トラッカー</h1>
+    <div class="updated">最終更新: 2026年6月29日（UMIN 129件・東大医学部ページ取得済）</div>
+  </div>
+  <div>
+    <div class="sources"><span class="badge-src badge-umin">UMIN</span> UMIN研究助成DB</div>
+    <div class="sources" style="margin-top:3px"><span class="badge-src badge-utokyo">東大</span> 東大医学部公募ページ</div>
+  </div>
+</div>
+
+<div class="warning-box">
+  <strong>⚠️ 締切の読み方</strong>
+  <span class="badge-stamp">要公印</span> バッジ付きのUMIN案件は、財団締切の<strong>2週間前が実効締切</strong>（公印・推薦状の手配を要するため）。カードに表示される日付が実効締切、「財団締切」が先方締切です。<br>
+  <span class="badge-src badge-utokyo" style="display:inline-block;margin-top:4px">東大</span> バッジ案件は医学部締切がそのまま表示されています。
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="stat-num red" id="cnt-high">-</div><div class="stat-lbl">🔴 最優先</div></div>
+  <div class="stat"><div class="stat-num yellow" id="cnt-mid">-</div><div class="stat-lbl">🟡 推奨</div></div>
+  <div class="stat"><div class="stat-num green" id="cnt-low">-</div><div class="stat-lbl">🟢 検討</div></div>
+</div>
+
+<div class="filter-bar">
+  <button class="filter-btn active" onclick="setFilter('all', this)">すべて</button>
+  <button class="filter-btn" onclick="setFilter('urgent', this)">実効締切14日以内</button>
+  <button class="filter-btn" onclick="setFilter('high', this)">🔴 最優先のみ</button>
+  <button class="filter-btn" onclick="setFilter('pancreas', this)">膵臓</button>
+  <button class="filter-btn" onclick="setFilter('ai', this)">AI・デジタル</button>
+  <button class="filter-btn" onclick="setFilter('transplant', this)">移植</button>
+</div>
+<div class="filter-bar">
+  <button class="filter-btn" onclick="setFilter('umin', this)">UMINのみ</button>
+  <button class="filter-btn" onclick="setFilter('utokyo', this)">東大医学部のみ</button>
+  <button class="filter-btn" onclick="setFilter('new', this)">🆕 今回NEW</button>
+</div>
+
+<div id="grants-container"></div>
+
+<script>
+const TODAY = new Date('2026-06-29');
+
+// deadline: 先方締切（実際の財団締切）
+// stampRequired: true → 実効締切 = deadline - 14日 を優先表示
+// deadlineSub: 追記情報（東大案件の先方締切・推薦枠情報など）
+// 東大医学部案件で deadlineSub に '先方締切: M/D...' がある場合、deadline は既に医学部締切（実効締切）
+const grants = [
+
+  // ===== HIGH PRIORITY =====
+  {
+    id: 1, priority: 'high', source: 'UMIN',
+    org: 'MSD株式会社',
+    title: '2026年（公募型）医学教育事業助成｜胆道癌',
+    deadline: '2026-06-30', stampRequired: true, deadlineSub: null,
+    reason: '「肝胆膵がんRAG型AI医療教育」に直撃。胆道癌専門領域の核心。',
+    tags: ['AI・医学教育', '胆道癌', '肝胆膵'],
+    tagStyle: ['', '', ''],
+    themes: ['ai'], isNew: false
+  },
+  {
+    id: 22, priority: 'high', source: 'UMIN',
+    org: '上原記念生命科学財団',
+    title: '特定研究助成金',
+    deadline: '2026-08-07', stampRequired: true, deadlineSub: null,
+    reason: '特定研究助成は財団の主力枠。音響細胞工学×膵島移植・異分野融合テーマに強くマッチ。',
+    tags: ['膵島移植', '異分野融合', '生命科学'],
+    tagStyle: ['orange', '', ''],
+    themes: ['transplant'], isNew: true
+  },
+  {
+    id: 2, priority: 'high', source: 'UMIN',
+    org: '日本膵臓病研究財団',
+    title: '膵臓病研究奨励賞',
+    deadline: '2026-09-15', stampRequired: true, deadlineSub: null,
+    reason: 'Oligometa膵癌多施設共同研究と完全一致。膵臓病専門財団で競争力高い。',
+    tags: ['膵癌', '多施設共同研究', 'conversion therapy'],
+    tagStyle: ['', '', ''],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 3, priority: 'high', source: 'UMIN',
+    org: 'オリンパス医学振興財団',
+    title: '令和8年度 多施設共同研究助成',
+    deadline: '2026-07-20', stampRequired: true, deadlineSub: null,
+    reason: '「多施設共同研究」専門の助成。Oligometa膵癌多施設研究に最適。',
+    tags: ['膵癌', '多施設共同', '外科'],
+    tagStyle: ['', '', ''],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 4, priority: 'high', source: 'UMIN',
+    org: 'テルモ生命科学振興財団',
+    title: '特定研究開発助成',
+    deadline: '2026-06-30', stampRequired: true, deadlineSub: null,
+    reason: '医療機器・生命科学系。超高周波IOUS・音響膵島遊離に可能性。',
+    tags: ['医療機器', '膵島移植', 'IOUS'],
+    tagStyle: ['', 'orange', ''],
+    themes: ['transplant'], isNew: false
+  },
+  {
+    // 東大医学部案件：deadline = 医学部締切（実効締切）、deadlineSub = 先方締切
+    id: 5, priority: 'high', source: '東大医学部',
+    org: '上原記念生命科学財団',
+    title: '研究助成金（生命科学と異分野との融合部門）',
+    deadline: '2026-08-20', stampRequired: false,
+    deadlineSub: '先方締切: 9/3（研究科長推薦枠1）',
+    reason: '音響細胞工学×膵島移植の異分野融合に完全マッチ。専門外との共同が強みになる。',
+    tags: ['膵島移植', '異分野融合', '音響工学'],
+    tagStyle: ['orange', '', ''],
+    themes: ['transplant'], isNew: false
+  },
+
+  // ===== MID PRIORITY =====
+  {
+    id: 23, priority: 'mid', source: '東大医学部',
+    org: '今井精一記念財団',
+    title: '2026年度（第7回）助成',
+    deadline: '2026-06-30', stampRequired: false,
+    deadlineSub: '先方締切: 7/14（推薦数制限無し）',
+    reason: '医学部締切が本日！医学系研究助成で推薦制限なし。膵癌・外科系テーマで申請可。',
+    tags: ['医学研究', '要確認'],
+    tagStyle: ['', 'orange'],
+    themes: ['pancreas'], isNew: true
+  },
+  {
+    id: 25, priority: 'mid', source: 'UMIN',
+    org: '安田記念医学財団',
+    title: '癌研究助成',
+    deadline: '2026-06-30', stampRequired: true, deadlineSub: null,
+    reason: '癌研究専門財団。膵癌・肝胆膵領域の研究実績でそのまま申請可能。',
+    tags: ['がん研究', '膵癌', '肝胆膵'],
+    tagStyle: ['', '', ''],
+    themes: ['pancreas'], isNew: true
+  },
+  {
+    id: 6, priority: 'mid', source: '東大医学部',
+    org: '小野薬品がん・免疫・神経研究財団',
+    title: '2026年度研究助成（がん領域）',
+    deadline: '2026-07-16', stampRequired: false,
+    deadlineSub: '先方締切: 7/31（1領域あたり男性1・女性1）',
+    reason: 'がん・免疫研究。膵癌・conversion therapy研究の実績で申請可。',
+    tags: ['膵癌', 'がん免疫'],
+    tagStyle: ['', ''],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 7, priority: 'mid', source: '東大医学部',
+    org: '小野医学研究財団',
+    title: '2026年度 研究助成・研究奨励助成',
+    deadline: '2026-07-16', stampRequired: false,
+    deadlineSub: '先方締切: 7/31（1推薦者各助成1件）',
+    reason: 'がん・免疫研究。膵癌研究の実績でそのまま申請可。推薦者1件枠。',
+    tags: ['がん研究', '膵癌'],
+    tagStyle: ['', ''],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 8, priority: 'mid', source: 'UMIN',
+    org: '日本プライベートトラスト財団',
+    title: '革新的治療開発基金',
+    deadline: '2026-06-30', stampRequired: true, deadlineSub: null,
+    reason: '「革新的治療」を明示。バイオ人工膵島・音響膵島遊離は独自性で差別化しやすい。',
+    tags: ['膵島移植', 'バイオ人工膵島', '音響工学'],
+    tagStyle: ['orange', 'orange', ''],
+    themes: ['transplant'], isNew: false
+  },
+  {
+    id: 10, priority: 'mid', source: 'UMIN',
+    org: 'SGH財団',
+    title: '第38回（2026年度）SGHがん研究助成',
+    deadline: '2026-06-30', stampRequired: true, deadlineSub: null,
+    reason: 'がん研究全般。膵癌研究の既存実績でそのまま申請可能。',
+    tags: ['がん研究', '膵癌'],
+    tagStyle: ['', ''],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 13, priority: 'mid', source: '東大医学部',
+    org: '三越厚生事業団',
+    title: '三越医学研究助成',
+    deadline: '2026-07-01', stampRequired: false,
+    deadlineSub: '先方締切: 7/15（1施設1研究課題）',
+    reason: '1施設1課題制限あり。膵癌研究や移植研究の中で最も競争力の高いテーマで申請。',
+    tags: ['医学研究', '競争率低め'],
+    tagStyle: ['', 'green'],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 24, priority: 'mid', source: '東大医学部',
+    org: '金原一郎記念医学医療振興財団',
+    title: '第44回基礎医学医療研究助成金',
+    // 東大ページ③：推薦者なし → 個人申請、stampRequired: false
+    deadline: '2026-07-06', stampRequired: false, deadlineSub: '個人申請可（推薦者不要）',
+    reason: '基礎医学医療研究全般。推薦不要で個人申請可。膵島移植・音響工学の基礎研究に対応。',
+    tags: ['基礎医学', '膵島移植'],
+    tagStyle: ['', 'orange'],
+    themes: ['transplant'], isNew: true
+  },
+  {
+    id: 16, priority: 'mid', source: '東大医学部',
+    org: '鈴木謙三記念医科学応用研究財団',
+    title: '令和8年度 調査研究助成',
+    deadline: '2026-07-16', stampRequired: false,
+    deadlineSub: '先方締切: 7/31（1件/1教室・推薦数制限無し）',
+    reason: '調査研究助成。Oligometa膵癌多施設後方視レジストリー研究に対応。教室1件制限あり。',
+    tags: ['調査研究', '膵癌', 'レジストリー'],
+    tagStyle: ['', '', ''],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 12, priority: 'mid', source: '東大医学部',
+    org: '国際科学技術財団',
+    title: '2027年平成記念研究助成',
+    deadline: '2026-07-16', stampRequired: false,
+    deadlineSub: '先方締切: 7/31（研究科長推薦）',
+    reason: '分野横断型。Oligometa膵癌多施設研究や音響×移植などに幅広く対応。',
+    tags: ['がん研究', '分野横断'],
+    tagStyle: ['', ''],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 18, priority: 'mid', source: '東大医学部',
+    org: '第一三共生命科学研究振興財団',
+    title: '研究助成／海外留学奨学研究助成',
+    deadline: '2026-07-10', stampRequired: false,
+    deadlineSub: '先方締切: 7/24（推薦枠 各助成1）',
+    reason: '生命科学研究助成。推薦枠各1件で競争少なめ。消化器外科・移植領域で申請可。',
+    tags: ['生命科学', '研究助成'],
+    tagStyle: ['', ''],
+    themes: ['transplant'], isNew: false
+  },
+  {
+    id: 20, priority: 'mid', source: 'UMIN',
+    org: 'オリンパス医学振興財団',
+    title: '令和8年度 研究助成（単施設）',
+    deadline: '2026-07-20', stampRequired: true, deadlineSub: null,
+    reason: '内視鏡・外科系。超高周波IOUS・膵臓外科手術支援研究に対応可能。',
+    tags: ['外科研究', 'IOUS', '内視鏡外科'],
+    tagStyle: ['', '', ''],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 17, priority: 'mid', source: '東大医学部',
+    org: '大和証券財団',
+    title: '2026年度 調査研究助成（医学・医療）',
+    // 東大ページ③：推薦者なし → 個人申請
+    deadline: '2026-07-31', stampRequired: false, deadlineSub: '個人申請可（推薦者不要）',
+    reason: '個人申請可で締切余裕あり。膵癌レジストリー研究・医師教育プログラムに適合。',
+    tags: ['調査研究', '医学・医療'],
+    tagStyle: ['', ''],
+    themes: ['pancreas', 'ai'], isNew: false
+  },
+  {
+    id: 9, priority: 'mid', source: 'UMIN',
+    org: '中部科学技術センター',
+    title: '人工知能研究助成',
+    deadline: '2026-09-30', stampRequired: true, deadlineSub: null,
+    reason: 'AI研究専門の助成。肝臓デジタルツイン・RAG型AI医療教育に直結。',
+    tags: ['AI', 'デジタルツイン', '外科支援'],
+    tagStyle: ['', '', ''],
+    themes: ['ai'], isNew: false
+  },
+  {
+    id: 19, priority: 'mid', source: '東大医学部',
+    org: '神澤医学研究振興財団',
+    title: '研究助成金（東大医学部推薦枠）',
+    deadline: '2026-08-26', stampRequired: false,
+    deadlineSub: '先方締切: 9/15（研究科長枠1・病院長枠1）',
+    reason: '推薦枠が病院長含む2枠あり。肝胆膵外科・移植研究の基礎・臨床研究に対応。',
+    tags: ['医学研究', '肝胆膵', '移植'],
+    tagStyle: ['', '', 'orange'],
+    themes: ['pancreas', 'transplant'], isNew: false
+  },
+  {
+    id: 11, priority: 'mid', source: '東大医学部',
+    org: '内藤記念科学振興財団',
+    title: '次世代育成支援研究助成',
+    deadline: '2026-09-09', stampRequired: false,
+    deadlineSub: '先方締切: 9/30（研究科長推薦枠1）',
+    reason: '次世代育成の観点から肝臓デジタルツイン・AI教育プログラムとの親和性あり。',
+    tags: ['次世代育成', '研究支援'],
+    tagStyle: ['', ''],
+    themes: ['ai'], isNew: false
+  },
+  {
+    id: 27, priority: 'mid', source: '東大医学部',
+    org: '近藤記念医学財団',
+    title: '2026年度 学術奨励賞',
+    deadline: '2026-08-17', stampRequired: false,
+    deadlineSub: '先方締切: 8/31（推薦数制限無し）',
+    reason: '外科・消化器領域の業績表彰。肝胆膵・移植分野の実績で申請可能。',
+    tags: ['学術奨励賞', '外科', '業績評価'],
+    tagStyle: ['', '', ''],
+    themes: ['pancreas'], isNew: true
+  },
+  {
+    id: 26, priority: 'mid', source: 'UMIN',
+    org: '後藤喜代子・ポールブルダリ癌基金協会',
+    title: '第15回（2026年度）後藤喜代子・ポールブルダリ科学賞',
+    deadline: '2026-09-25', stampRequired: true, deadlineSub: null,
+    reason: 'がん研究賞。Oligometa膵癌・conversion therapyの研究成果で申請可。',
+    tags: ['がん研究賞', '膵癌', '外科'],
+    tagStyle: ['', '', ''],
+    themes: ['pancreas'], isNew: true
+  },
+
+  // ===== LOW PRIORITY =====
+  {
+    id: 21, priority: 'low', source: 'UMIN',
+    org: '中谷財団',
+    title: '2027年度研究助成（調査研究）',
+    deadline: '2026-07-07', stampRequired: true, deadlineSub: null,
+    reason: '調査研究助成。Oligometa膵癌の実態調査・レジストリー研究に応用可能。',
+    tags: ['調査研究', '膵癌'],
+    tagStyle: ['', ''],
+    themes: ['pancreas'], isNew: false
+  },
+  {
+    id: 28, priority: 'low', source: '東大医学部',
+    org: 'ヒロセ財団',
+    title: '第1回 健康価値創造イニシアティブ',
+    // 東大ページ③：推薦者なし → 個人申請
+    deadline: '2026-08-21', stampRequired: false, deadlineSub: '個人申請可（推薦者不要）',
+    reason: '「健康価値創造」の新設枠。AI医療・デジタルツイン・患者教育系の切り口で応用可能性あり。',
+    tags: ['健康価値', 'AI医療', '新設枠'],
+    tagStyle: ['', '', 'green'],
+    themes: ['ai'], isNew: true
+  },
+  {
+    id: 14, priority: 'low', source: 'UMIN',
+    org: '加藤記念バイオサイエンス振興財団',
+    title: '加藤記念研究助成',
+    deadline: '2026-09-30', stampRequired: true, deadlineSub: null,
+    reason: 'バイオサイエンス全般。膵島移植・音響工学の基礎研究に。',
+    tags: ['膵島移植', 'バイオサイエンス'],
+    tagStyle: ['orange', ''],
+    themes: ['transplant'], isNew: false
+  },
+  {
+    id: 15, priority: 'low', source: '東大医学部',
+    org: '武田科学振興財団',
+    title: '2027年度 海外研究留学助成',
+    deadline: '2026-08-28', stampRequired: false,
+    deadlineSub: '先方締切: 9/11（研究科長推薦枠1）',
+    reason: '留学助成。DP no-drain国際検証（CHUV連携）などの国際共同研究の布石に。',
+    tags: ['海外留学', '国際連携'],
+    tagStyle: ['', ''],
+    themes: [], isNew: false
+  }
+];
+
+let currentFilter = 'all';
+
+// 実効締切を返す（stampRequired: true なら deadline - 14日）
+function effectiveDeadline(g) {
+  if (!g.stampRequired) return g.deadline;
+  const d = new Date(g.deadline);
+  d.setDate(d.getDate() - 14);
+  return d.toISOString().split('T')[0];
+}
+
+function daysLeft(dateStr) {
+  const d = new Date(dateStr);
+  return Math.ceil((d - TODAY) / (1000 * 60 * 60 * 24));
+}
+
+function deadlineClass(days) {
+  if (days < 0)  return 'expired';
+  if (days <= 14) return 'urgent';
+  if (days <= 45) return 'soon';
+  return 'ok';
+}
+
+function formatDate(dateStr) {
+  const d = new Date(dateStr);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function setFilter(f, btn) {
+  currentFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderGrants();
+}
+
+function matchesFilter(g) {
+  const effDeadline = effectiveDeadline(g);
+  if (currentFilter === 'all') return true;
+  if (currentFilter === 'urgent') return daysLeft(effDeadline) <= 14;
+  if (currentFilter === 'high') return g.priority === 'high';
+  if (currentFilter === 'umin') return g.source === 'UMIN';
+  if (currentFilter === 'utokyo') return g.source === '東大医学部';
+  if (currentFilter === 'new') return g.isNew === true;
+  if (['pancreas','ai','transplant'].includes(currentFilter)) return g.themes.includes(currentFilter);
+  return true;
+}
+
+function renderGrants() {
+  const container = document.getElementById('grants-container');
+  const filtered = grants.filter(matchesFilter);
+
+  const pOrder = { high: 0, mid: 1, low: 2 };
+  filtered.sort((a, b) => {
+    if (pOrder[a.priority] !== pOrder[b.priority]) return pOrder[a.priority] - pOrder[b.priority];
+    return new Date(effectiveDeadline(a)) - new Date(effectiveDeadline(b));
+  });
+
+  document.getElementById('cnt-high').textContent = grants.filter(g => g.priority === 'high').length;
+  document.getElementById('cnt-mid').textContent = grants.filter(g => g.priority === 'mid').length;
+  document.getElementById('cnt-low').textContent = grants.filter(g => g.priority === 'low').length;
+
+  if (filtered.length === 0) {
+    container.innerHTML = '<div class="empty">該当する助成金がありません</div>';
+    return;
+  }
+
+  let html = '';
+  let lastPriority = null;
+  const pLabel = { high: '🔴 最優先', mid: '🟡 推奨', low: '🟢 検討' };
+
+  filtered.forEach(g => {
+    if (g.priority !== lastPriority) {
+      html += `<div class="section-label">${pLabel[g.priority]}</div>`;
+      lastPriority = g.priority;
+    }
+
+    const effDate = effectiveDeadline(g);
+    const days = daysLeft(effDate);
+    const dlClass = deadlineClass(days);
+
+    const srcBadge = g.source === 'UMIN'
+      ? '<span class="badge-src badge-umin">UMIN</span>'
+      : '<span class="badge-src badge-utokyo">東大</span>';
+    const stampBadge = g.stampRequired ? '<span class="badge-stamp">要公印</span>' : '';
+    const newBadge = g.isNew ? '<span class="badge-new">NEW</span>' : '';
+    const tagsHtml = g.tags.map((t, i) => `<span class="tag ${g.tagStyle[i] || ''}">${t}</span>`).join('');
+
+    // 締切表示ロジック
+    let deadlineLabel, deadlineMain, deadlineSubText;
+
+    if (g.stampRequired) {
+      // UMIN等・公印必要 → 実効締切をメイン表示、財団締切をサブ
+      deadlineLabel = '実効締切（公印手配目安）';
+      if (days < 0) {
+        deadlineMain = `${formatDate(effDate)} 経過済`;
+        deadlineSubText = `財団締切: ${formatDate(g.deadline)}（あと${daysLeft(g.deadline)}日）`;
+      } else if (days === 1) {
+        deadlineMain = `${formatDate(effDate)} ⚠️ 明日`;
+        deadlineSubText = `財団締切: ${formatDate(g.deadline)}`;
+      } else {
+        deadlineMain = `${formatDate(effDate)} (あと${days}日)`;
+        deadlineSubText = `財団締切: ${formatDate(g.deadline)}`;
+      }
+    } else if (g.source === '東大医学部') {
+      // 東大案件 → 医学部締切をメイン（既にeffDate = deadline）
+      deadlineLabel = '医学部締切';
+      if (days < 0) deadlineMain = `${formatDate(effDate)} 経過済`;
+      else if (days === 1) deadlineMain = `${formatDate(effDate)} ⚠️ 明日`;
+      else deadlineMain = `${formatDate(effDate)} (あと${days}日)`;
+      deadlineSubText = g.deadlineSub || null;
+    } else {
+      // 個人申請可・推薦者なし
+      deadlineLabel = '締切（個人申請）';
+      if (days < 0) deadlineMain = `${formatDate(effDate)} 経過済`;
+      else if (days === 1) deadlineMain = `${formatDate(effDate)} ⚠️ 明日`;
+      else deadlineMain = `${formatDate(effDate)} (あと${days}日)`;
+      deadlineSubText = g.deadlineSub || null;
+    }
+
+    html += `
+    <div class="card">
+      <div class="card-left">
+        <div class="priority-dot p-${g.priority}"></div>
+        <div class="card-body">
+          <div class="card-title">${g.title}${newBadge}</div>
+          <div class="card-org">${srcBadge}${stampBadge} ${g.org}</div>
+          <div class="card-tags">${tagsHtml}</div>
+          <div class="card-footer">
+            <div class="reason">${g.reason}</div>
+            <div class="deadline-block">
+              <span class="deadline-label">${deadlineLabel}</span>
+              <span class="deadline ${dlClass}">${deadlineMain}</span>
+              ${deadlineSubText ? `<span class="deadline-sub">${deadlineSubText}</span>` : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  });
+
+  container.innerHTML = html;
+}
+
+renderGrants();
+</script>
+</body>
+</html>
